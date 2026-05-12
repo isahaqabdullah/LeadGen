@@ -1,0 +1,37 @@
+{
+  "RESEARCH": {
+    "version": "v1",
+    "description": "Summarize the factual lead and company context without inventing information.",
+    "filePath": "prompts/research.md"
+  },
+  "PAIN_INFERENCE": {
+    "version": "v1",
+    "description": "Infer plausible pain points from evidence and label uncertainty explicitly.",
+    "filePath": "prompts/pain-inference.md"
+  },
+  "ANGLE_GENERATION": {
+    "version": "v1",
+    "description": "Generate 2-3 outreach angles grounded in evidence.",
+    "filePath": "prompts/angle-generation.md"
+  },
+  "ANGLE_SELECTION": {
+    "version": "v1",
+    "description": "Choose the strongest outreach angle for the lead.",
+    "filePath": "prompts/angle-selection.md"
+  },
+  "DRAFT_GENERATION": {
+    "version": "v1",
+    "description": "Draft a concise, non-generic outbound email.",
+    "filePath": "prompts/draft-generation.md"
+  },
+  "VALIDATION_REWRITE": {
+    "version": "v1",
+    "description": "Validate and tighten the draft while keeping facts separate from inference.",
+    "filePath": "prompts/validation-rewrite.md"
+  },
+  "ICP_FIT_SCORE": {
+    "version": "v1",
+    "description": "Score how closely a lead fits the selected ICP and identify conversion risks.",
+    "filePath": "prompts/icp-fit-score.md"
+  }
+}

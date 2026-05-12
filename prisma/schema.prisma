@@ -1,0 +1,487 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+}
+
+enum LeadStatus {
+  IMPORTED
+  RESEARCHED
+  DRAFTED
+  NEEDS_REVIEW
+  APPROVED
+  PUSHED_TO_SMARTLEAD
+  REPLIED
+  BOUNCED
+  SUPPRESSED
+  UNSUBSCRIBED
+}
+
+enum IcpFitRank {
+  EXCELLENT
+  STRONG
+  MODERATE
+  WEAK
+  POOR
+}
+
+enum ImportStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum DraftDecision {
+  ACTIVE
+  SUPERSEDED
+}
+
+enum CampaignLeadStatus {
+  QUEUED
+  PUSHED
+  SKIPPED
+  FAILED
+  OPENED
+  REPLIED
+  BOUNCED
+  UNSUBSCRIBED
+  SUPPRESSED
+}
+
+enum SmartleadEventType {
+  EMAIL_SENT
+  EMAIL_OPENED
+  EMAIL_CLICKED
+  EMAIL_REPLIED
+  EMAIL_BOUNCED
+  EMAIL_UNSUBSCRIBED
+  UNKNOWN
+}
+
+enum SuppressionReason {
+  MANUAL
+  REPLIED
+  BOUNCED
+  UNSUBSCRIBED
+  DOMAIN_BLOCKED
+}
+
+enum PromptKind {
+  RESEARCH
+  PAIN_INFERENCE
+  ANGLE_GENERATION
+  ANGLE_SELECTION
+  DRAFT_GENERATION
+  VALIDATION_REWRITE
+  ICP_FIT_SCORE
+}
+
+enum AuditActorType {
+  USER
+  SYSTEM
+}
+
+enum CompanySource {
+  APOLLO
+  MANUAL
+}
+
+enum LeadSource {
+  APOLLO
+  MANUAL
+}
+
+model User {
+  id            String      @id @default(cuid())
+  email         String      @unique
+  name          String?
+  passwordHash  String
+  role          UserRole    @default(ADMIN)
+  emailVerified DateTime?
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  approvedDrafts Draft[]    @relation("DraftApprover")
+  editedDrafts   Draft[]    @relation("DraftEditor")
+  suppressions  Suppression[] @relation("SuppressionCreator")
+  auditLogs     AuditLog[]
+  sendBatches    SendBatch[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+model Account {
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerAccountId])
+}
+
+model Session {
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([sessionToken])
+}
+
+model VerificationToken {
+  identifier String
+  token      String
+  expires    DateTime
+
+  @@id([identifier, token])
+}
+
+model ICP {
+  id                  String             @id @default(cuid())
+  name                String
+  description         String?
+  industries          String[]
+  personLocations     String[]
+  companyLocations    String[]
+  employeeCountRanges String[]
+  seniorities         String[]
+  titles              String[]
+  keywords            String[]
+  exclusions          String[]
+  leads               Lead[]
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  leadSourceImports   LeadSourceImport[]
+  icpFitScores        IcpFitScore[]
+}
+
+model Company {
+  id                 String    @id @default(cuid())
+  name               String
+  domain             String?   @unique
+  linkedinUrl        String?
+  location           String?
+  industry           String?
+  employeeCount      Int?
+  apolloOrganizationId String? @unique
+  source             CompanySource @default(APOLLO)
+  rawApolloData      Json?
+  notes              String?
+  leads              Lead[]
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+}
+
+model Lead {
+  id                    String          @id @default(cuid())
+  firstName             String?
+  lastName              String?
+  fullName              String
+  workEmail             String?
+  title                 String?
+  linkedinUrl           String?
+  companyName           String?
+  companyDomain         String?
+  location              String?
+  apolloPersonId        String?         @unique
+  rawApolloData         Json?
+  status                LeadStatus      @default(IMPORTED)
+  source                LeadSource      @default(APOLLO)
+  normalizedWorkEmail   String?         @unique
+  normalizedLinkedinUrl String?         @unique
+  normalizedFullName    String
+  normalizedCompanyDomain String?
+  enrichmentFingerprint String?
+  lastEnrichedAt        DateTime?
+  icpId                 String?
+  icp                   ICP?             @relation(fields: [icpId], references: [id], onDelete: SetNull)
+  sourceImportId        String?
+  sourceImport          LeadSourceImport? @relation(fields: [sourceImportId], references: [id], onDelete: SetNull)
+  companyId             String?
+  company               Company?        @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  contexts              LeadContext[]
+  icpFitScores          IcpFitScore[]
+  drafts                Draft[]
+  campaignLeads         CampaignLead[]
+  webhookEvents         SmartleadWebhookEvent[]
+  suppressions          Suppression[]
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+
+  @@unique([normalizedFullName, normalizedCompanyDomain])
+  @@index([status])
+  @@index([companyDomain])
+  @@index([sourceImportId])
+}
+
+model LeadSourceImport {
+  id             String       @id @default(cuid())
+  icpId          String?
+  icp            ICP?         @relation(fields: [icpId], references: [id], onDelete: SetNull)
+  status         ImportStatus @default(PENDING)
+  requestPayload Json
+  responsePagesJson Json?
+  totalPages     Int          @default(0)
+  importedCount  Int          @default(0)
+  dedupedCount   Int          @default(0)
+  failedCount    Int          @default(0)
+  errorMessage   String?
+  leads          Lead[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+}
+
+model LeadContext {
+  id                     String        @id @default(cuid())
+  leadId                 String
+  lead                   Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  sourceFactsJson        Json
+  inferenceJson          Json
+  sourceFingerprint      String
+  manualCompanyNotes     String?
+  researchPromptVersionId String?
+  researchPromptVersion  PromptVersion? @relation(fields: [researchPromptVersionId], references: [id], onDelete: SetNull)
+  contextQualityScore    Int           @default(0)
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+
+  @@index([leadId, createdAt])
+}
+
+model IcpFitScore {
+  id                 String         @id @default(cuid())
+  leadId             String
+  lead               Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  icpId              String?
+  icp                ICP?           @relation(fields: [icpId], references: [id], onDelete: SetNull)
+  score              Int
+  rank               IcpFitRank
+  summary            String
+  positives          String[]
+  risks              String[]
+  recommendedActions String[]
+  aiModel            String
+  promptVersionId    String?
+  promptVersion      PromptVersion? @relation(fields: [promptVersionId], references: [id], onDelete: SetNull)
+  rawResponseJson    Json?
+  createdAt          DateTime       @default(now())
+
+  @@index([leadId, createdAt])
+  @@index([icpId, rank])
+}
+
+model Draft {
+  id                  String         @id @default(cuid())
+  leadId              String
+  lead                Lead           @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  version             Int
+  decision            DraftDecision  @default(ACTIVE)
+  angle               String
+  subject             String
+  firstLine           String
+  body                String
+  cta                 String
+  fullText            String
+  promptVersionId     String?
+  promptVersion       PromptVersion? @relation("DraftPromptVersion", fields: [promptVersionId], references: [id], onDelete: SetNull)
+  promptVersionIdsJson Json
+  aiModel             String
+  validationScore     Int            @default(0)
+  validationFlagsJson Json
+  pipelineArtifactsJson Json
+  approvedByUserId    String?
+  approvedByUser      User?          @relation("DraftApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  approvedAt          DateTime?
+  editedByUserId      String?
+  editedByUser        User?          @relation("DraftEditor", fields: [editedByUserId], references: [id], onDelete: SetNull)
+  editedAt            DateTime?
+  reviewNotes         String?
+  validation          DraftValidation?
+  createdAt           DateTime       @default(now())
+
+  @@unique([leadId, version])
+  @@index([leadId, decision])
+}
+
+model DraftValidation {
+  id                     String         @id @default(cuid())
+  draftId                String         @unique
+  draft                  Draft          @relation(fields: [draftId], references: [id], onDelete: Cascade)
+  validatorPromptVersionId String?
+  validatorPromptVersion PromptVersion? @relation("ValidatorPromptVersion", fields: [validatorPromptVersionId], references: [id], onDelete: SetNull)
+  aiModel                String
+  score                  Int
+  flagsJson              Json
+  reasons                String[]
+  bannedPhraseHits       String[]
+  createdAt              DateTime       @default(now())
+}
+
+model Campaign {
+  id                  String                 @id @default(cuid())
+  smartleadCampaignId Int                    @unique
+  name                String
+  status              String
+  dailyCap            Int                    @default(50)
+  metadataJson        Json?
+  lastSyncedAt        DateTime?
+  campaignLeads       CampaignLead[]
+  webhookEvents       SmartleadWebhookEvent[]
+  sendBatches         SendBatch[]
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+}
+
+model CampaignLead {
+  id               String             @id @default(cuid())
+  campaignId       String
+  leadId           String
+  campaign         Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  lead             Lead               @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  status           CampaignLeadStatus @default(QUEUED)
+  smartleadLeadId  String?
+  customFieldsJson Json?
+  responseJson     Json?
+  pushedAt         DateTime?
+  sendBatchId      String?
+  sendBatch        SendBatch?         @relation(fields: [sendBatchId], references: [id], onDelete: SetNull)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@unique([campaignId, leadId])
+  @@index([status])
+  @@index([sendBatchId])
+}
+
+model SendBatch {
+  id                  String         @id @default(cuid())
+  campaignId          String
+  campaign            Campaign       @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  createdByUserId     String?
+  createdByUser       User?          @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  status              String         @default("QUEUED")
+  maxLeads            Int            @default(50)
+  qualityThreshold    Int            @default(0)
+  filtersJson         Json
+  selectedLeadIdsJson Json
+  queuedCount         Int            @default(0)
+  pushedCount         Int            @default(0)
+  skippedCount        Int            @default(0)
+  failedCount         Int            @default(0)
+  completedAt         DateTime?
+  campaignLeads       CampaignLead[]
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+
+  @@index([campaignId, createdAt])
+  @@index([status])
+}
+
+model SmartleadWebhookEvent {
+  id                  String             @id @default(cuid())
+  smartleadEventKey   String             @unique
+  campaignId          String?
+  campaign            Campaign?          @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  leadId              String?
+  lead                Lead?              @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  smartleadCampaignId Int?
+  smartleadLeadId     String?
+  leadEmail           String?
+  rawEventType        String
+  normalizedEventType SmartleadEventType @default(UNKNOWN)
+  payloadJson         Json
+  processedAt         DateTime?
+  createdAt           DateTime           @default(now())
+
+  @@index([normalizedEventType, createdAt])
+}
+
+model Suppression {
+  id              String            @id @default(cuid())
+  leadId          String?
+  lead            Lead?             @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  email           String?
+  companyDomain   String?
+  reason          SuppressionReason
+  source          String
+  notes           String?
+  active          Boolean           @default(true)
+  createdByUserId String?
+  createdByUser   User?             @relation("SuppressionCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime          @default(now())
+
+  @@index([email, active])
+  @@index([companyDomain, active])
+}
+
+model PromptVersion {
+  id            String      @id @default(cuid())
+  kind          PromptKind
+  key           String
+  version       String
+  checksum      String      @unique
+  filePath      String
+  content       String
+  isActive      Boolean     @default(true)
+  leadContexts  LeadContext[]
+  draftPrompts  Draft[]     @relation("DraftPromptVersion")
+  validatorPrompts DraftValidation[] @relation("ValidatorPromptVersion")
+  icpFitScores IcpFitScore[]
+  createdAt     DateTime    @default(now())
+
+  @@unique([key, version])
+  @@index([kind, isActive])
+}
+
+model AuditLog {
+  id          String         @id @default(cuid())
+  actorType   AuditActorType
+  actorUserId String?
+  actorUser   User?          @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  action      String
+  entityType  String
+  entityId    String
+  metadataJson Json?
+  createdAt   DateTime       @default(now())
+
+  @@index([entityType, entityId])
+}
+
+model SendingDomain {
+  id        String   @id @default(cuid())
+  domain    String   @unique
+  status    String
+  notes     String?
+  inboxes   Inbox[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Inbox {
+  id              String         @id @default(cuid())
+  email           String         @unique
+  provider        String
+  status          String
+  dailyCap        Int            @default(25)
+  metadataJson    Json?
+  sendingDomainId String?
+  sendingDomain   SendingDomain? @relation(fields: [sendingDomainId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}

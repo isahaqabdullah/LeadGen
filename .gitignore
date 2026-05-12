@@ -1,0 +1,12 @@
+.next
+node_modules
+.env
+.env.local
+.env.*.local
+dist
+coverage
+*.log
+prisma/dev.db
+prisma/dev.db-journal
+redis-data
+postgres-data
